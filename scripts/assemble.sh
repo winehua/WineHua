@@ -1204,13 +1204,15 @@ XKB_KEYMAP
     # 定位走 box64 回溯 (x27=guest RIP), 不依赖这些段。实测 unix 侧 234M 中
     # debug 占 115M (49%), guest_gfx Mesa 栈同样全量 -g。
     # 覆盖 wine-data 全树 ELF: x86_64-unix/ (含 gstreamer-1.0/)、bin 顶层
-    # wine/wineserver/.so、guest_gfx/lib、guest_vulkan/lib; PE 侧 (.dll/.sys)
-    # 已由上方 mingw strip 处理, 此处排除其目录。
+    # wine/wineserver/.so、guest_gfx/lib; PE 侧 (.dll/.sys) 已由上方 mingw
+    # strip 处理, 此处排除其目录。
+    # guest_vulkan 排除: 其 manifest 与 source-build receipt 按原始字节锁定
+    # loader/ICD (配对校验), strip 会改写字节使配对失败。
     # 位置在树组装完成后、打包前 —— 中途 strip 会漏后拷的 guest 图形栈
     # (2026-11-17 实测: 只 strip unix 段时 guest_gfx 26 个 .so 全部漏网)。
     # 幂等与确定性: ELF 无时间戳字段, strip 输出确定; 已 strip 的文件无
     # .debug 段直接跳过, 不重写 (payloadSha256 稳定)。
-    log "  stripping ELF debug symbols (unix + guest gfx/vulkan)..."
+    log "  stripping ELF debug symbols (unix + guest gfx)..."
     # 首选 SDK llvm-strip: 双侧 ELF 都要剥, wine unix 侧是 x86_64 而
     # host_vulkan 侧是 arm64 —— 系统 strip 是单架构 binutils, 修
     # libwinehua_host_heaven_replay.so 时报 "Unable to recognise the
@@ -1234,11 +1236,13 @@ XKB_KEYMAP
         done < <(find "$wine_data/bin" -type f \
                     \( -name '*.so' -o -name '*.so.*' -o -name wine -o -name wineserver \) \
                     -not -path '*/x86_64-windows/*' -not -path '*/i386-windows/*' \
+                    -not -path '*/guest_vulkan/*' \
                     -print0)
         log "  ELF stripped: saved $((ELF_SAVED / 1024)) KB"
         # 验收断言: 全树不允许残留 .debug 段, 残留即合成失败
         ELF_REMAIN=$(find "$wine_data/bin" -type f -name '*.so*' \
             -not -path '*/x86_64-windows/*' -not -path '*/i386-windows/*' \
+            -not -path '*/guest_vulkan/*' \
             -exec sh -c 'readelf -SW "$1" 2>/dev/null | grep -q "\.debug" && echo x' _ {} \; | wc -l)
         [ "$ELF_REMAIN" -eq 0 ] || err "$ELF_REMAIN ELF files still have .debug sections"
     fi
