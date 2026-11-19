@@ -89,6 +89,10 @@ DXVK_MODERN_ARTIFACTS := \
 endif
 DXVK_MODERN_STAMP := $(STAMPS)/dxvk-modern-2.6-$(WINE_ARCH)
 DXVK_MODERN_SOURCE_INPUTS := $(shell find $(ROOT)/thirdparty/dxvk-modern/src -type f 2>/dev/null; find $(ROOT)/thirdparty/dxvk-modern -maxdepth 1 -type f 2>/dev/null)
+# GNU make 内置 Modula-2 规则 (%.sym: %.def → m2c) 会把 DXVK 的导出定义对
+# (src/*/*.def + .sym) 当作 Modula-2 符号文件重建: 子模块 checkout 让 .def
+# 新于 .sym 时报 "m2c: No such file or directory"。.sym 是仓库内容, 不重建。
+%.sym: %.def ;
 VKD3D_PROTON_ARTIFACTS := \
 	$(BUILD_DIR)/vkd3d-proton/limited-500k/x64/d3d12.dll \
 	$(BUILD_DIR)/vkd3d-proton/limited-500k/x64/winehua-d3d12-smoke.exe \
