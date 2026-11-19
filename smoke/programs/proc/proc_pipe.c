@@ -10,7 +10,7 @@
 
 #define PAYLOAD_SIZE (64 * 1024)
 
-static DWORD WINAPI named_server(LPVOID arg)
+static unsigned WINAPI named_server(LPVOID arg)
 {
     char name_pipe[] = "\\\\.\\pipe\\winehua_t_pipe_srv";
     char buffer[4096];
