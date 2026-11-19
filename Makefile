@@ -567,6 +567,51 @@ endef
 $(foreach a,arm64-v8a x86_64,$(eval $(call native_rule,$(a))))
 
 # ============================================================
+# display-libs — 显示路线 host 侧基础库 (wlroots/Xwayland 消费)
+#   架构相关 → build/host-ext/<NATIVE_ARCH> (侧别纪律见 .claude/rules/build-and-log.md)
+# ============================================================
+.PHONY: display-libs
+display-libs: $(foreach a,$(ARCHES),$(STAMPS)/$(a)/display-libs)
+
+define display_libs_rule
+.PHONY: display-libs-$(1)
+display-libs-$(1): $$(STAMPS)/$(1)/display-libs
+
+$$(STAMPS)/$(1)/display-libs: $(SCRIPTS)/build_display_libs.sh $(SCRIPTS)/env.sh FORCE | $$(STAMPS)/$(1)
+	@NATIVE_ARCH=$(1) bash $(SCRIPTS)/build_display_libs.sh && touch $$@
+endef
+$(foreach a,arm64-v8a x86_64,$(eval $(call display_libs_rule,$(a))))
+
+# ============================================================
+# display-route — 显示路线构建链 (全部 host 侧, 依赖顺序执行)
+#   xcb 栈 → libX11/libXext → native (wayland .so + host pc + 头) → wlroots
+#   → Xwayland (libxwayland_ohos.so, NCP 形态)
+#   各脚本自带就绪守卫。不带 FORCE: 与 assemble 前置组合会让 assemble
+#   永不跳过 → 每轮重打包 wine-data.zip, 设备端升级卡必弹 (#164)。
+#   脚本/stamp 触发; xcb/xserver 源码级变更需显式 `make display-route`。
+# ============================================================
+.PHONY: display-route
+display-route: $(foreach a,$(ARCHES),$(STAMPS)/$(a)/display-route)
+
+define display_route_rule
+.PHONY: display-route-$(1)
+display-route-$(1): $$(STAMPS)/$(1)/display-route
+
+$$(STAMPS)/$(1)/display-route: $$(STAMPS)/$(1)/display-libs $(SCRIPTS)/build_xcb_stack.sh $(SCRIPTS)/build_x11_client.sh $(SCRIPTS)/build_native.sh $(SCRIPTS)/build_wlroots.sh $(SCRIPTS)/build_xwayland.sh $(SCRIPTS)/env.sh | $$(STAMPS)/$(1)
+	@NATIVE_ARCH=$(1) bash $(SCRIPTS)/build_xcb_stack.sh && \
+	NATIVE_ARCH=$(1) bash $(SCRIPTS)/build_x11_client.sh && \
+	NATIVE_ARCH=$(1) bash $(SCRIPTS)/build_native.sh && \
+	NATIVE_ARCH=$(1) bash $(SCRIPTS)/build_wlroots.sh && \
+	NATIVE_ARCH=$(1) bash $(SCRIPTS)/build_xwayland.sh && touch $$@
+endef
+$(foreach a,arm64-v8a x86_64,$(eval $(call display_route_rule,$(a))))
+
+# stamp 文件不作为中间文件删除 (默认行为会把链条中的 stamp 判定为
+# intermediate 并在 make 结束时删掉, 下一轮重跑其规则 → vkd3d stamp 被删 →
+# smoke 载荷重生 (mingw PE 时间戳翻新) → wine-data.zip 内容漂移, #164 第二环)
+.SECONDARY:
+
+# ============================================================
 # assemble — 组装布局 (架构 + 设备类型相关)
 # ============================================================
 .PHONY: assemble
@@ -590,6 +635,7 @@ $$(STAMPS)/$(1)/assemble: $(SCRIPTS)/assemble.sh $(SCRIPTS)/env.sh \
 	$(VKD3D_PROTON_ARTIFACTS) $(SMOKE_PAYLOAD_MANIFEST) \
 	$$(STAMPS)/deps $$(STAMPS)/wine-$(1)-$(WINE_ARCH) $$(STAMPS)/$(1)/native \
 	$$(STAMPS)/$(1)/host-vulkan \
+	$$(STAMPS)/$(1)/display-route \
 	$$(ASSEMBLE_GUEST_INPUTS) | $$(STAMPS)/$(1)
 	@echo "=== assemble ($(1)) ==="
 	$$(if $$(SOURCE_BUILD_MANIFEST),python3 $$(SCRIPTS)/local_source_receipt.py --output "$$(SOURCE_BUILD_MANIFEST)",@true)
