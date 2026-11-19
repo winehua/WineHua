@@ -211,6 +211,14 @@
       {
         "path": "patches/mesa/0025-zink-opt-in-gpu-pbuffer-present.patch",
         "sha256": "c010b4c2b9de52531935d48535e064f04addfd9d11ebeec2cdfb500f419ecffe"
+      },
+      {
+        "path": "patches/mesa/0026-zink-shadow-buffer-map-offset.patch",
+        "sha256": "6c806c6ee5b3171b2c114ea91c2c902e7232bcd79d5735dd64dcb96fd9d35a53"
+      },
+      {
+        "path": "patches/mesa/0027-zink-isolate-shadow-image-staging.patch",
+        "sha256": "57b4f8575fb552a8977b7fc076363674fd5e0991912cba5951fb0111fea872bc"
       }
     ]
   }
