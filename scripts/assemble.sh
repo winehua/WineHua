@@ -1116,13 +1116,13 @@ PYVULKAN
         for f in "$BUILD_DIR/guest_vulkan/$guest_arch"/lib/libvulkan_virtio.so; do
             [ -f "$f" ] && cp -a "$f" "$ROOT/entry/libs/$NATIVE_ARCH/"
         done
-        # runtime-core.lock 把两个 Venus replay 模块列为 libs 成员 (smoke 进程
-        # dlopen 用), guest_vulkan 构建产物在 bin/; el1 顶层目录与 loader 一致。
-        for f in "$BUILD_DIR/guest_vulkan/$guest_arch"/bin/libvenus_heaven_material_replay.so \
-                 "$BUILD_DIR/guest_vulkan/$guest_arch"/bin/libvenus_spirv_replay.so; do
+        # runtime-core.lock 把 guest_vulkan 的 smoke/replay 模块 (bin/*.so)
+        # 全部列为 libs 成员; 分支原实现只拷 lib/, 这些模块遗漏。el1 顶层
+        # 与 loader 同目录, smoke 进程 dlopen 按名字搜索命中。
+        for f in "$BUILD_DIR/guest_vulkan/$guest_arch"/bin/*.so; do
             [ -f "$f" ] && cp -a "$f" "$ROOT/entry/libs/$NATIVE_ARCH/"
         done
-        log "  guest_vulkan el1: $(ls "$ROOT/entry/libs/$NATIVE_ARCH"/libvulkan.so* "$ROOT/entry/libs/$NATIVE_ARCH"/libvulkan_virtio.so "$ROOT/entry/libs/$NATIVE_ARCH"/libvenus_*_replay.so 2>/dev/null | wc -l) vulkan libs (loader 顶层)"
+        log "  guest_vulkan el1: $(ls "$ROOT/entry/libs/$NATIVE_ARCH"/libvulkan.so* "$ROOT/entry/libs/$NATIVE_ARCH"/libvulkan_virtio.so "$ROOT/entry/libs/$NATIVE_ARCH"/libvenus_*.so "$ROOT/entry/libs/$NATIVE_ARCH"/libwinehua_guest_vulkan_smoke.so 2>/dev/null | wc -l) vulkan libs (loader 顶层)"
     fi
 
     if [ "$WINE_ARCH" = aarch64 ]; then
