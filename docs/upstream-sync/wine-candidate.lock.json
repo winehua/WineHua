@@ -15,8 +15,8 @@
   "productionPinUnchanged": "cd547f7a0ee9d3d59b3ec47317a7852dedf0443b",
   "productionPromoted": false,
   "deviceValidated": false,
-  "adaptedCommit": "527cd6255d4f26c21ff0a7111fc0c37e35eac9ba",
-  "adaptedTree": "bd2d6662a1d32f4347829428b6c7c055afde0797",
+  "adaptedCommit": "4928f4dec50afe2e438e019bc54a4c8bff0812c2",
+  "adaptedTree": "e4e7048f423f21861d798460e97aeb3d16d0838b",
   "regeneration": {
     "vulkanVersion": "1.4.357",
     "vulkanXmlCommit": "e3b1eec08173d6b825cd3ac88c885a63b621504a",
@@ -538,11 +538,17 @@
       "sha256": "de3c847b3ed2bbe62297b87da0ec15403523239039e0106969cddc034d777fa7",
       "commit": "527cd6255d4f26c21ff0a7111fc0c37e35eac9ba",
       "subject": "wined3d: use the legacy secondary color for implicit specular-alpha fog"
+    },
+    {
+      "path": "scripts/patches/wine-upstream/0087-graphics-smoke-route-fields.patch",
+      "sha256": "187310d2a5f34b41eae83d2f18c2409d27ad4932626c66720c11f5c1aabdda67",
+      "commit": "4928f4dec50afe2e438e019bc54a4c8bff0812c2",
+      "subject": "graphics_smoke: report expected/presented route and ownership fields"
     }
   ],
   "history": {
     "path": "docs/upstream-sync/wine-adapted-history.json",
-    "sha256": "3eecd90de31c64a07fd20c058615f439e2d746671b918ad15c8aff056c2edfd4"
+    "sha256": "0d4fbc441131b61fd3e6991efd171cdb92007674f303e1c90a7842d5682180bb"
   },
   "originalAdaptations": 79,
   "migrationLedger": "docs/upstream-sync/wine-migration-ledger.json",

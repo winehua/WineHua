@@ -27,7 +27,7 @@
 
 | 组件 | 公开上游提交 | 完整适配提交 | 最终树 | 补丁数 |
 | --- | --- | --- | --- | --- |
-| Wine | `e8ca5806eec488f5916e83d655ffc5349b6b1702` | `527cd6255d4f26c21ff0a7111fc0c37e35eac9ba` | `bd2d6662a1d32f4347829428b6c7c055afde0797` | 86 |
+| Wine | `e8ca5806eec488f5916e83d655ffc5349b6b1702` | `4928f4dec50afe2e438e019bc54a4c8bff0812c2` | `e4e7048f423f21861d798460e97aeb3d16d0838b` | 87 |
 | FEX | `ab135df091d005cc98dfddc56c3dc9c9e4bd501d` | `c3b2b2306347e16da04e512a52432cb9c921d221` | `fe8e476f8828d261dfa7f4f338a85144177b8058` | 21 |
 
 `scripts/prepare_runtime_sources.py` 根据 `docs/upstream-sync/*-candidate.lock.json`、适配提交原始内容及顺序补丁，在 `build/runtime-sources/{wine,fex}` 重建源码，并逐步验证补丁 SHA-256、parent、tree 和 commit。不会在 raw submodule 上重复施加旧 overlay；拒绝 dirty、外来或符号链接目标，完全匹配的外部缓存可只读复用。

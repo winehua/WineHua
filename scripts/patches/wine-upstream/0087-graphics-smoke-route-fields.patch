@@ -1,0 +1,219 @@
+diff --git a/programs/winehua_graphics_smoke/main.c b/programs/winehua_graphics_smoke/main.c
+index 2044e57..b2b47be 100644
+--- a/programs/winehua_graphics_smoke/main.c
++++ b/programs/winehua_graphics_smoke/main.c
+@@ -54,6 +54,20 @@ struct app_state
+     unsigned long long display_sequence;
+     BOOL display_sequence_seen;
+     BOOL has_display_fps;
++    /* 归属证据 (见 entry/src/main/cpp/common/display_fps.h): 宿主显示序列行
++     * 里的路线与 surface key。**归属不在 guest 判**: key 高 32 位是 Unix
++     * getpid() (mesa/win32u 填的), 而本进程只拿得到 Wine ptid
++     * (GetCurrentProcessId) —— 两者不等 (实测 key pid=10765 vs ptid=596),
++     * guest 侧比对恒假。归属断言由判定层做: 用运行器记录的 spawn pid 比 key
++     * 的 pid (automation/checks presented-route)。 */
++    char presented_route[16];
++    char requested_route[16];
++    char expected_route[16];
++    char declared_route[16];        /* job 文件声明的路线 (不被 CLI 覆盖改写) */
++    unsigned long long presented_key;
++    unsigned long long last_display_change_ms; /* 显示序列最后一次推进的时刻 */
++    double resize_after_s;          /* >0 = 该时刻改一次窗口尺寸 (验收开关) */
++    BOOL resize_done;
+ };
+ 
+ enum seven_segment_bits
+@@ -100,18 +114,46 @@ static void load_graphics_env(struct app_state *state)
+     state->frame_transport = getenv("WINEHUA_FRAME_TRANSPORT");
+     state->graphics_note = getenv("WINEHUA_GRAPHICS_NOTE");
+     state->display_fps_file = getenv("WINEHUA_DISPLAY_FPS_FILE");
++    /* 本进程被要求走哪条显示路线 (未设 = wayland 默认; 判据侧拿它跟宿主的
++     * presentedRoute 对照, 抓"声明测 X 路线、实际落在 wayland"的漂移) */
++    force_gl = getenv("WINEHUA_DISPLAY_ROUTE");
++    lstrcpynA(state->requested_route,
++              force_gl && force_gl[0] ? force_gl : "wayland",
++              sizeof(state->requested_route));
++    /* harness 声明的期望路线 (smoke.py build_job 注入)。判据以它为准:
++     * 环境被丢时这个变量也会丢, 判据据此判 FAIL 而不是默认成 wayland。 */
++    force_gl = getenv("WINEHUA_SMOKE_EXPECT_ROUTE");
++    lstrcpynA(state->expected_route,
++              force_gl && force_gl[0] ? force_gl : "-",
++              sizeof(state->expected_route));
++    /* job 文件里声明的路线 (smoke.py build_job 在合并 CLI 覆盖**之前**抄下来)。
++     * 期望值与实跑值同源时, 一个 --env 覆盖能同时改掉两者而不自知; 声明值不会
++     * 被改, 判据拿它兜底 (review F7)。 */
++    force_gl = getenv("WINEHUA_SMOKE_DECLARED_ROUTE");
++    lstrcpynA(state->declared_route,
++              force_gl && force_gl[0] ? force_gl : "-",
++              sizeof(state->declared_route));
+     force_gl = getenv("WINEHUA_GRAPHICS_FORCE_GL");
+     state->force_gl = force_gl && !lstrcmpA(force_gl, "1");
++    /* 验收开关: N 秒后把自己的窗口改尺寸 (默认关)。X 路线 GL 的 pbuffer 曾在
++     * 创建时冻结尺寸、之后永不更新 —— 窗口 resize 后画面被裁+拉伸而 guest 零
++     * 错误 (review 2026-10-01 P1-1)。触发后应看到 guest stderr 的
++     * "window resized" 紧跟驱动侧的 "pbuffer resized A -> B", 且显示序列继续
++     * 推进。 */
++    force_gl = getenv("WINEHUA_SMOKE_RESIZE_AFTER_S");
++    state->resize_after_s = force_gl && force_gl[0] ? atof(force_gl) : 0.0;
+ }
+ 
+ static BOOL update_display_fps(struct app_state *state)
+ {
+-    char buffer[128];
++    char buffer[256];
++    char route[16] = "-";
+     DWORD bytes_read;
+     HANDLE file;
+-    unsigned long long sequence;
++    unsigned long long sequence, surface_key = 0;
+     unsigned int toplevel_id;
+     double fps;
++    int fields;
+ 
+     if (!state->display_fps_file || !state->display_fps_file[0]) return FALSE;
+     file = CreateFileA(state->display_fps_file, GENERIC_READ,
+@@ -121,7 +163,10 @@ static BOOL update_display_fps(struct app_state *state)
+     if (!ReadFile(file, buffer, sizeof(buffer) - 1, &bytes_read, NULL)) bytes_read = 0;
+     CloseHandle(file);
+     buffer[bytes_read] = 0;
+-    if (sscanf(buffer, "%llu %lf %u", &sequence, &fps, &toplevel_id) != 3) return FALSE;
++    /* 3 字段 = 老格式 (无归属), 5 字段 = 带 route/surface_key */
++    fields = sscanf(buffer, "%llu %lf %u %15s %llu", &sequence, &fps, &toplevel_id,
++                    route, &surface_key);
++    if (fields < 3) return FALSE;
+ 
+     if (!state->display_sequence_seen)
+     {
+@@ -134,6 +179,16 @@ static BOOL update_display_fps(struct app_state *state)
+         state->display_sequence = sequence;
+         state->display_fps = fps;
+         state->has_display_fps = TRUE;
++        state->last_display_change_ms = GetTickCount64();
++        if (fields >= 5)
++        {
++            lstrcpynA(state->presented_route, route, sizeof(state->presented_route));
++            state->presented_key = surface_key;
++        }
++        else
++        {
++            lstrcpynA(state->presented_route, "-", sizeof(state->presented_route));
++        }
+     }
+     return state->has_display_fps;
+ }
+@@ -694,6 +749,33 @@ static BOOL parse_args(struct app_state *state, struct winehua_smoke_options *sm
+     return TRUE;
+ }
+ 
++/* 本进程的内核 pid (见 metrics selfPid 字段注释)。三通道对照 (D49 第二轮
++ * 实测: /proc 直读在 x64/x86 两用例返回同一值 17402 —— 与 key pid 不同且
++ * 两进程相同, 来源未明; 加 Z: 盘通道与 Wine ptid 通道一次拿全事实)。 */
++static unsigned long long d49_unix_pid(void)
++{
++    FILE *f = fopen("/proc/self/stat", "r");
++    unsigned int pid = 0;
++    if (f)
++    {
++        if (fscanf(f, "%u", &pid) != 1) pid = 0;
++        fclose(f);
++    }
++    return pid;
++}
++
++static unsigned long long d49_unix_pid_z(void)
++{
++    FILE *f = fopen("Z:/proc/self/stat", "r");
++    unsigned int pid = 0;
++    if (f)
++    {
++        if (fscanf(f, "%u", &pid) != 1) pid = 0;
++        fclose(f);
++    }
++    return pid;
++}
++
+ int main(int argc, char **argv)
+ {
+     struct app_state state = {0};
+@@ -786,6 +868,10 @@ int main(int argc, char **argv)
+             {
+                 render_fixed_frame(&state);
+                 frames++;
++                /* 固定帧阶段也要继续观测显示序列: 否则 displayStallMs 把"最后
++                 * 2 秒没在观测"算成"没在推进" —— 新鲜度判定会假红 (2026-10-01
++                 * 实测: stall=2978ms 而 displayed_fps 明明一路 117)。 */
++                (void)update_display_fps(&state);
+                 if (!fixed_frame_announced)
+                 {
+                     snprintf(metrics, sizeof(metrics),
+@@ -807,6 +893,20 @@ int main(int argc, char **argv)
+             float angle = (float)(elapsed_seconds * 72.0);
+             float phase = (float)(elapsed_seconds * 1.8);
+ 
++            /* 验收: 窗口改尺寸 ⇒ WM_SIZE 更新 client 尺寸 ⇒ 驱动侧 pbuffer 应
++             * 跟着重建 (WINEHUA_SMOKE_RESIZE_AFTER_S, 默认关)。 */
++            if (state.resize_after_s > 0 && !state.resize_done &&
++                elapsed_seconds >= state.resize_after_s)
++            {
++                state.resize_done = TRUE;
++                if (SetWindowPos(state.hwnd, NULL, 0, 0, 640, 360,
++                                 SWP_NOMOVE | SWP_NOZORDER))
++                    fprintf(stderr, "winehua_graphics_smoke: window resized to 640x360 (client) at %.1fs\n",
++                            elapsed_seconds);
++                else
++                    fprintf(stderr, "winehua_graphics_smoke: SetWindowPos failed: %lu\n",
++                            GetLastError());
++            }
+             render_frame(&state, angle, phase);
+         }
+ 
+@@ -822,8 +922,11 @@ int main(int argc, char **argv)
+             else if (!state.display_fps_file) state.current_fps = state.producer_fps;
+             if (state.has_display_fps)
+                 fprintf(stderr,
+-                        "winehua_graphics_smoke: producer_fps=%.2f displayed_fps=%.2f size=%dx%d frames=%u\n",
+-                        state.producer_fps, state.display_fps, state.width, state.height, frames);
++                        "winehua_graphics_smoke: producer_fps=%.2f displayed_fps=%.2f size=%dx%d frames=%u "
++                        "presented_route=%s presented_key=%llu expected_route=%s requested_route=%s\n",
++                        state.producer_fps, state.display_fps, state.width, state.height, frames,
++                        state.presented_route, state.presented_key,
++                        state.expected_route, state.requested_route);
+             else
+                 fprintf(stderr,
+                         "winehua_graphics_smoke: producer_fps=%.2f displayed_fps=unavailable size=%dx%d frames=%u\n",
+@@ -855,9 +958,33 @@ int main(int argc, char **argv)
+              "\"renderWaitUs\":-1,\"presentWaitUs\":-1,\"frameLatency\":-1,"
+              "\"p50FrameMs\":-1,\"p95FrameMs\":-1,\"p99FrameMs\":-1,"
+              "\"swapchainRecreateCount\":0,\"surfaceQueueBacklog\":-1,"
+-             "\"fallbackDetected\":false,\"fixedFrame\":\"rgba-quadrants-v1\"}",
++             "\"fallbackDetected\":false,\"fixedFrame\":\"rgba-quadrants-v1\","
++             "\"expectedRoute\":\"%s\",\"requestedRoute\":\"%s\","
++             "\"declaredRoute\":\"%s\",\"presentedRoute\":\"%s\","
++             "\"displayStallMs\":%lld,\"presentedKey\":%llu,"
++             "\"selfPid\":%llu,\"selfPidZ\":%llu,\"winePid\":%lu}",
+              frames, state.producer_fps, state.has_display_fps ? state.display_fps : -1.0,
+-             state.width, state.height);
++             state.width, state.height,
++             state.expected_route, state.requested_route, state.declared_route,
++             state.presented_route,
++             /* 显示序列最后一次推进距结束的时间: 粘性的 displayFps/presentedRoute
++              * 只能证明"曾经出过图", 这个字段才能抓"头 1 秒出过、之后停了"
++              * (review F6)。没观察到序列 = -1。 */
++             state.has_display_fps
++                 ? (long long)(GetTickCount64() - state.last_display_change_ms)
++                 : -1LL,
++             state.presented_key,
++             /* 本进程的 Unix pid —— 与 presentedKey 高 32 位同源 (mesa/
++              * win32u 填 key 用 libc getpid, 都是内核 pid 空间)。归属断言
++              * 用 guest 事实自洽: key 的 pid == selfPid ⇒ 帧是本进程的面。
++              * 取法: guest 是真实 Linux 内核, wine 文件层透传 /proc ——
++              * /proc/self/stat 首字段即内核 pid。msvcrt _getpid 在本 wine
++              * 里返回 Wine ptid (实测 332/376, D49 第一轮), 与 key 不同源,
++              * 不能用。host 侧 spawn 记录 (nativespawn 壳 pid) 在 x86 链
++              * 结构性差一层 fork (D49: x64 恒等, x86 恒偏 +21), 也不能用。 */
++             (unsigned long long)d49_unix_pid(),
++             (unsigned long long)d49_unix_pid_z(),
++             (unsigned long)GetCurrentProcessId());
+     {
+         BOOL displayed = !smoke.automation || !state.display_fps_file || state.has_display_fps;
+         BOOL passed = frames && displayed;
