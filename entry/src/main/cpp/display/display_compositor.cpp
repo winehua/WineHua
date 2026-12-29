@@ -17,6 +17,8 @@
 #include <hilog/log.h>
 
 #include <cerrno>
+#include <chrono>
+#include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -121,6 +123,8 @@ extern "C" {
 namespace {
 
 std::mutex g_mutex;
+std::condition_variable g_x_display_changed;
+int g_x_display = -1;
 bool g_started = false;
 bool g_stop = false;
 
@@ -623,6 +627,15 @@ extern "C" void WineHua_DisplayRoute_Start()
     WineHua_DisplayRoute_StartWithSurface(0, false, 0, 0, false, false);
 }
 
+extern "C" int WineHua_DisplayRoute_GetXDisplay()
+{
+    std::unique_lock<std::mutex> lock(g_mutex);
+    // Wine may start while the compositor thread is allocating its sockets.
+    g_x_display_changed.wait_for(lock, std::chrono::seconds(2),
+                                [] { return g_x_display >= 0 || !g_started; });
+    return g_x_display;
+}
+
 // M3a: 停机入口 (桌面 surface 销毁 → x11 台架回收合成器)。经 retrigger
 // pipe 写 's' 唤醒 loop 线程走统一收尾段 (g_started 复位, 可再次启动)。
 // 未启动 = no-op。线程安全 (与触发侧同一把锁)。
@@ -874,6 +887,11 @@ extern "C" void WineHua_DisplayRoute_StartWithSurface(uint64_t surface_id,
             OH_LOG_ERROR(LOG_APP, "wlr_xwayland_create_with_server failed");
             goto fail;
         }
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_x_display = server->display;
+        }
+        g_x_display_changed.notify_all();
         // M1-T1: xwm 已同步建立 (M0 实证), 接 seat——"no seat assigned to
         // xwayland" 告警自此消失, 键盘/指针经 wl_seat 进 Xwayland
         wl_ohos_input_xwayland_set_seat(xwayland);
@@ -982,9 +1000,11 @@ extern "C" void WineHua_DisplayRoute_StartWithSurface(uint64_t surface_id,
                 OH_NativeWindow_DestroyNativeWindow(g_present_window);
                 g_present_window = nullptr;
             }
+            g_x_display = -1;
             g_started = false;
             g_stop = false;
         }
+        g_x_display_changed.notify_all();
         // renderer 销毁后作废 ohos_egl_import 单例缓存 (详见
         // wl_ohos_egl_renderer_shutdown 注释)。必须在本链最后一个 EGL
         // 使用者 (上方 wl_ohos_egl_window_surface_destroy) 之后。

@@ -21,6 +21,7 @@
 
 // Wine DPI (HiDPI 1:1 呈现), 定义在 bridge/napi_init.cpp
 extern "C" int winehua_get_wine_logpixels(void);
+extern "C" int WineHua_DisplayRoute_GetXDisplay();
 
 // M3a 显示路线 native 镜像 (契约见 wine_env.h)。进程内单写点 (NAPI set,
 // ArkTS 冷启解析后调一次), 读点仅 BuildWineEnv 的 stamp。
@@ -98,11 +99,14 @@ std::vector<std::string> BuildWineEnv(const std::string& sockDir,
         "WAYLAND_DISPLAY=" + sockName,
     };
     // M3a 显示路线: x11 时 stamp 两键 (后写胜出)。WAYLAND_DISPLAY 的删除由
-    // 子进程 wine_child.cpp 的既有路由分支完成 (route=x11 ⇒ unset), 这里
-    // 不表达删除语义。smoke 套件 env 里的同名键与本 stamp 同值, 无冲突。
+    // 子进程 wine_child.cpp 的既有路由分支完成 (route=x11 ⇒ unset)。
     if (WineHua_DisplayRouteIsX11()) {
         env.push_back("WINEHUA_DISPLAY_ROUTE=x11");
-        env.push_back("DISPLAY=:0");
+        const int display = WineHua_DisplayRoute_GetXDisplay();
+        if (display >= 0)
+            env.push_back("DISPLAY=:" + std::to_string(display));
+        else
+            OH_LOG_ERROR(LOG_APP, "[DisplayRoute] Xwayland has no assigned display");
     }
     {
         std::vector<std::string> baseline = winehua::BuildWineBaselineLines(
