@@ -143,10 +143,12 @@ extern "C" __attribute__((visibility("default"))) void Main(NativeChildProcess_A
         // xkbcomp 生成) → XDG_RUNTIME_DIR 根目录 (Xwayland 缓存查找点,
         // OutputDirectory 命中即跳过 xkbcomp)。引擎数据在 xdg 的同级 wine/ 下。
         size_t slash = xdgDir.rfind('/');
-        if (slash != std::string::npos)
+        const std::string display = f[0].size() > 1 && f[0][0] == ':' ? f[0].substr(1) : "";
+        if (slash != std::string::npos && !display.empty() &&
+            display.find_first_not_of("0123456789") == std::string::npos)
         {
             std::string src = xdgDir.substr(0, slash) + "/wine/xkm/server-0.xkm";
-            std::string dst = xdgDir + "/server-0.xkm";
+            std::string dst = xdgDir + "/server-" + display + ".xkm";
             int in = open(src.c_str(), O_RDONLY);
             if (in >= 0)
             {
